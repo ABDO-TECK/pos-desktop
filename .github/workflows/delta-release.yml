@@ -1,10 +1,28 @@
-name: Delta publishing location
+name: Verify Beta 1 source setup for Beta 2
 on:
   workflow_dispatch:
 permissions:
   contents: read
 jobs:
-  location:
-    runs-on: ubuntu-latest
+  bootstrap:
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
-      - run: echo 'Run Signed delta release in ABDO-TECK/pos-desktop-updates. This repository publishes Setup only.'
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: 22
+      - name: Check acceptance driver syntax
+        run: |
+          node --check scripts/verify-beta15-channel-ui.mjs
+          node --check scripts/verify-beta2-shell-button.mjs
+          node --check scripts/fixtures/beta2-public-transfer-observer.mjs
+      - name: Install the original Beta 1 through its signed Update Center channel transition
+        run: ./scripts/verify-beta2-update-ui.ps1 -Mode source
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: beta2-source-ui-evidence
+          path: ${{ runner.temp }}/beta2-channel-source/evidence
