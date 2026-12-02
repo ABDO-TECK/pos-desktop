@@ -10,10 +10,12 @@ assert.equal(process.env.GITHUB_ACTIONS, 'true');
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.ok(!process.env.UPDATE_PRIVATE_KEY && !process.env.SOURCE_PRIVATE_SIGNING_KEY);
 
-const [mode, lab, baseline, assets] = process.argv.slice(2);
-assert.ok(['staged', 'live'].includes(mode));
+const [requestedMode, lab, baseline, assets, candidateAssets] = process.argv.slice(2);
+const beta2 = requestedMode.startsWith('beta2-');
+const mode = beta2 ? requestedMode.slice(6) : requestedMode;
+assert.ok(['staged', 'live'].includes(mode) || (beta2 && mode === 'source'));
 const runner = fs.realpathSync(process.env.RUNNER_TEMP);
-assert.equal(fs.realpathSync(lab).toLowerCase(), path.join(runner, 'beta15-channel-' + mode).toLowerCase());
+assert.equal(fs.realpathSync(lab).toLowerCase(), path.join(runner, (beta2 ? 'beta2' : 'beta15') + '-channel-' + mode).toLowerCase());
 const stable = '0.0.14';
 const beta = '0.0.15-beta.1';
 const sourceRepo = 'pos-desktop';
@@ -64,6 +66,7 @@ const summary = {
 };
 let transport;
 let auth;
+let provisionStopped = false;
 
 function makeStagedProvider() {
   const localFiles = {};
@@ -325,7 +328,7 @@ try {
   assert.ok(Number(marker.row?.id) > 0);
   summary.business_record_id = marker.row.id;
   await observeUpdateRequests();
-  if (mode === 'staged') transport = await attachTransitionTransport({
+  if (beta2 || mode === 'staged') transport = await attachTransitionTransport({
     ui: app, application: installed, storage, evidence: diagnostics, fixture: makeStagedProvider(), auth,
   });
   await app.system();
@@ -337,33 +340,56 @@ try {
   await screenshot('stable-before-opt-in');
 
   await transition(stable, beta, 'beta', betaInventory, stableInventory, 'beta');
-  await app.click('التحقق من التحديثات');
-  await app.until('/النظام محدّث|لا يوجد تحديث متاح للتثبيت/.test(document.body.innerText)',
-    'Arabic status with no installable update for the deployed beta', 180_000);
-  assert.equal(await app.evaluate('[...document.querySelectorAll("button")].some(button => ' +
-    'button.textContent.trim() === "تثبيت التحديث الآن" && !button.disabled)'), false);
-  await screenshot('beta-update-status');
-  await transition(beta, stable, 'stable', stableInventory, betaInventory, 'stable');
-  assert.notEqual(summary.transitions[0].receipt, summary.transitions[1].receipt);
-  if (mode === 'staged') {
+  if (beta2) {
+    summary.source_transition = {
+      ...summary.transitions[0],
+      deployment_inventory_sha256: digest(betaInventoryPath),
+      public_release: 'https://github.com/ABDO-TECK/pos-desktop-updates/releases/tag/v' + beta,
+    };
     const transfers = fs.readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse);
-    const copied = transfers.filter(item => item.transport === 'copied_signed_package').map(item => item.asset);
-    assert.ok(copied.includes('transition-0.0.14-to-beta-0.0.15-beta.1-delta.zip'));
-    assert.ok(copied.includes('transition-0.0.15-beta.1-to-stable-0.0.14-delta.zip'));
+    assert.ok(transfers.some(item => item.transport === 'copied_signed_package' &&
+      item.asset === 'transition-0.0.14-to-beta-0.0.15-beta.1-delta.zip'));
+    await transport.close();
+    transport = undefined;
+    await app.stop();
+    provisionStopped = true;
+    if (mode !== 'source') {
+      const { verifyShellButton } = await import('./verify-beta2-shell-button.mjs');
+      await verifyShellButton({ mode, lab, installed, candidateAssets, evidence, diagnostics, config, storage,
+        auth, markerName, summary, screenshotFile: evidenceFile });
+    }
+  } else {
+    await app.click('التحقق من التحديثات');
+    await app.until('/النظام محدّث|لا يوجد تحديث متاح للتثبيت/.test(document.body.innerText)',
+      'Arabic status with no installable update for the deployed beta', 180_000);
+    assert.equal(await app.evaluate('[...document.querySelectorAll("button")].some(button => ' +
+      'button.textContent.trim() === "تثبيت التحديث الآن" && !button.disabled)'), false);
+    await screenshot('beta-update-status');
+    await transition(beta, stable, 'stable', stableInventory, betaInventory, 'stable');
+    assert.notEqual(summary.transitions[0].receipt, summary.transitions[1].receipt);
+    if (mode === 'staged') {
+      const transfers = fs.readFileSync(trace, 'utf8').trim().split('\n').map(JSON.parse);
+      const copied = transfers.filter(item => item.transport === 'copied_signed_package').map(item => item.asset);
+      assert.ok(copied.includes('transition-0.0.14-to-beta-0.0.15-beta.1-delta.zip'));
+      assert.ok(copied.includes('transition-0.0.15-beta.1-to-stable-0.0.14-delta.zip'));
+    }
   }
   summary.signed_inventory_sha256 = digest(betaInventoryPath);
   summary.native_shell_sha256 = initialShellHashes;
   summary.passed = true;
-  console.log('PASS: official Setup 0.0.14 opted into the signed beta and returned to stable with its shell and business record intact (' + mode + ').');
+  console.log(beta2
+    ? 'PASS: official Setup provisioned the published Beta 1 deployment' +
+      (mode === 'source' ? '.' : ' and its Update Center installed Beta 2 over binary delivery (' + mode + ').')
+    : 'PASS: official Setup 0.0.14 opted into the signed beta and returned to stable with its shell and business record intact (' + mode + ').');
 } catch (error) {
   summary.error = error.message;
-  await screenshot('failure').catch(() => {});
+  if (!provisionStopped) await screenshot('failure').catch(() => {});
   throw error;
 } finally {
   write(evidenceFile, summary);
   try {
     await transport?.close();
   } finally {
-    await app.stop();
+    if (!provisionStopped) await app.stop();
   }
 }

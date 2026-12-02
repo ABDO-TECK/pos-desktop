@@ -43,4 +43,45 @@ class GitHubReleaseProvider extends IsolatedChannelProviderBase
         if (!copy($source,$destPath)) return ['ok'=>false,'error'=>'Isolated package copy failed.'];
         return ['ok'=>true,'error'=>null];
     }
+
+    public function fetchBoundedAssetContent(string $url, int $maxBytes): ?string
+    {
+        $fixture = $this->fixture();
+        $source = $fixture['assets'][$url] ?? null;
+        if (($fixture['mode'] ?? '') !== 'shell' || !is_string($source) || !is_file($source) ||
+            !$this->isAllowedUrl($url) || filesize($source) > $maxBytes) {
+            return null;
+        }
+        $body = file_get_contents($source);
+        $this->recordShellAsset($fixture, $url, is_string($body) ? strlen($body) : 0,
+            is_string($body) ? hash('sha256', $body) : null);
+        return $body === false ? null : $body;
+    }
+
+    public function downloadBoundedAssetFile(string $url, string $destPath, int $maxBytes, \Closure $progress): array
+    {
+        $fixture = $this->fixture();
+        $source = $fixture['assets'][$url] ?? null;
+        $this->recordShellAsset($fixture, $url, 0, null);
+        if (($fixture['mode'] ?? '') !== 'shell' || !is_string($source) || !is_file($source) ||
+            !$this->isAllowedUrl($url) || !is_dir(dirname($destPath)) || filesize($source) > $maxBytes ||
+            !copy($source, $destPath)) {
+            return ['ok' => false, 'error' => 'Isolated bounded asset transfer failed.'];
+        }
+        $size = filesize($destPath);
+        $this->recordShellAsset($fixture, $url, $size, hash_file('sha256', $destPath));
+        $progress($size, $size, 1);
+        return ['ok' => true, 'error' => null];
+    }
+
+    private function recordShellAsset(array $fixture, string $url, int $bytes, ?string $sha256): void
+    {
+        if (($fixture['mode'] ?? '') !== 'shell') return;
+        file_put_contents($fixture['trace'], json_encode([
+            'asset' => basename($url),
+            'bytes' => $bytes,
+            'sha256' => $sha256,
+            'pid' => getmypid(),
+        ]) . "\n", FILE_APPEND | LOCK_EX);
+    }
 }

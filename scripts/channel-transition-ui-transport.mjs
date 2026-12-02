@@ -9,7 +9,7 @@ import {delay} from './desktop-transition-lab.mjs';
 const isInterceptionDropped=error=>/Invalid InterceptionId|WebSocket is not open|Fetch domain is not enabled/i.test(error?.message||'');
 
 /** UI request transport only. Runs the actual deployed PHAR, auth and CSRF. */
-export async function attachTransitionTransport({ui,application,storage,evidence,fixture,auth}) {
+export async function attachTransitionTransport({ui,application,storage,evidence,fixture,auth,checkOnly=false,backendEnvironment={}}) {
   assert.equal(process.env.GITHUB_ACTIONS,'true');
   const require=createRequire(import.meta.url);
   const {getPhpRuntimeArgs}=require('../electron/utils/php-runtime.js');
@@ -46,6 +46,7 @@ export async function attachTransitionTransport({ui,application,storage,evidence
       const listener=net.createServer();await new Promise(resolve=>listener.listen(0,'127.0.0.1',resolve));const port=listener.address().port;await new Promise(resolve=>listener.close(resolve));
       const current=ports();
       const env={...process.env,POS_TRANSITION_FIXTURE:fixture,APP_DEPLOY_ROOT:root,APP_STORAGE_DIR:storage,APP_ENV:'production',DEPLOYMENT_MODE:'desktop',ENV_PATH:path.join(config,'.env'),DB_HOST:'127.0.0.1',DB_PORT:String(current.mysqlPort),DB_NAME:'pos_db',DB_USER:credentials.user,DB_PASS:credentials.password,API_PORT:String(current.apiPort),LOGS_PATH:path.join(storage,'logs')};
+      Object.assign(env, backendEnvironment);
       for(const key of ['GH_TOKEN','GITHUB_TOKEN','UPDATE_PRIVATE_KEY'])delete env[key];
       const log=fs.openSync(path.join(evidence,'fixture-http.log'),'a');
       server=spawn(php,[...getPhpRuntimeArgs(php,path.join(storage,'temp')),'-S','127.0.0.1:'+port,path.resolve('scripts/fixtures/channel-transition-router.php')],{cwd:root,env,windowsHide:true,stdio:['ignore',log,log]});fs.closeSync(log);
@@ -293,12 +294,16 @@ export async function attachTransitionTransport({ui,application,storage,evidence
     }).finally(()=>tasks.delete(task));
     tasks.add(task);
   });
-  await ui.call('Fetch.enable',{patterns:[
+  const patterns = checkOnly ? [
+    {urlPattern:'*/api/*/updates/check*',requestStage:'Request'},
+    {urlPattern:'*/api/updates/check*',requestStage:'Request'},
+  ] : [
     {urlPattern:'*/api/*/updates/*',requestStage:'Request'},
     {urlPattern:'*/api/updates/*',requestStage:'Request'},
     {urlPattern:'*/api/*/update/jobs/*',requestStage:'Request'},
     {urlPattern:'*/api/update/jobs/*',requestStage:'Request'}
-  ]});
+  ];
+  await ui.call('Fetch.enable',{patterns});
   return {
     reauth,
     resume(){
