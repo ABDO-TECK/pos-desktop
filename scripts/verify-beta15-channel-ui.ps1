@@ -1,7 +1,8 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('staged', 'live')] [string] $Mode,
-    [Parameter(Mandatory)] [string] $ReleaseAssets
+    [Parameter(Mandatory)] [ValidateSet('staged', 'live', 'beta2-source', 'beta2-staged', 'beta2-live')] [string] $Mode,
+    [Parameter(Mandatory)] [string] $ReleaseAssets,
+    [string] $CandidateAssets
 )
 
 Set-StrictMode -Version Latest
@@ -25,7 +26,8 @@ if ($setupHash -cne 'd496b8224159cc29224b761334b57e64a699d380568a1fa408bf3958fb8
 }
 
 $assets = (Resolve-Path -LiteralPath $ReleaseAssets).Path
-$lab = Join-Path $env:RUNNER_TEMP "beta15-channel-$Mode"
+$labName = if ($Mode.StartsWith('beta2-')) { 'beta2-channel-' + $Mode.Substring(6) } else { "beta15-channel-$Mode" }
+$lab = Join-Path $env:RUNNER_TEMP $labName
 $installed = Join-Path $lab 'installed'
 New-Item -ItemType Directory -Path $lab | Out-Null
 
@@ -47,7 +49,11 @@ if ($registration.DisplayVersion -cne '0.0.14' -or $registration.UninstallString
 }
 
 try {
-    node "$PSScriptRoot/verify-beta15-channel-ui.mjs" $Mode $lab $baseline $assets
+    if ($CandidateAssets) {
+        node "$PSScriptRoot/verify-beta15-channel-ui.mjs" $Mode $lab $baseline $assets (Resolve-Path -LiteralPath $CandidateAssets).Path
+    } else {
+        node "$PSScriptRoot/verify-beta15-channel-ui.mjs" $Mode $lab $baseline $assets
+    }
 } finally {
     $boundary = [IO.Path]::GetFullPath($installed).TrimEnd('\') + '\'
     foreach ($remaining in Get-CimInstance Win32_Process) {
