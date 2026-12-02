@@ -1,22 +1,21 @@
 {
-  "version": "0.0.15-beta.1",
-  "application_version": "0.0.15-beta.1",
+  "version": "0.0.15-beta.2",
+  "application_version": "0.0.15-beta.2",
   "update_engine_version": "1.0.0",
   "channel": "beta",
   "minimum_supported_version": "0.0.14",
   "release_series": "v0",
   "release_generation": 6,
-  "released_at": "2026-11-27",
+  "released_at": "2026-12-02",
   "changelog": [
-    "Shows the installed version, latest eligible release, and update availability in the Arabic Update Center.",
-    "Supports smaller signed binary downloads for eligible Windows shell updates, with a verified full-file fallback.",
-    "Installs over the approved Setup 0.0.14 baseline through the beta channel."
+    "Updates the application from 0.0.15-beta.1 using the signed Windows binary transport.",
+    "Keeps Setup 0.0.14's installed Electron shell and supports the signed whole-file fallback."
   ],
   "requires_npm_install": false,
   "update_channel": "beta",
   "release_type": "delta",
   "delta_baseline_tags": [
-    "v0.0.14"
+    "v0.0.15-beta.1"
   ],
   "installer_version": "0.0.14"
 }
