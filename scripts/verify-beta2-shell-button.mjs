@@ -256,14 +256,15 @@ function terminalReceipt(stateRoot) {
   return receipts[0] ?? null;
 }
 
-function verifyTransport(mode, signed, record, stagedTrace, observer, state, publicBytes) {
+function verifyTransport(mode, signed, record, stagedTrace, observer, state, publicRelease, applyTransferStart) {
   const { manifest, pointer, overhead, total } = signed;
   assert.equal(record.shell_transport, 'binary_delta');
   assert.equal(record.shell_transport_bytes, total);
   const samples = state.filter(item => item.state === 'downloading');
   assert.ok(samples.every(item => item.total_bytes === pointer.size), 'The downloader announced a non-binary transfer.');
   const transport = {
-    selection: record.shell_transport, binary_payload_bytes: pointer.size, binary_pointer_sha256: pointer.sha256,
+    selection: record.shell_transport, binary_payload_asset: binaryName, binary_payload_bytes: pointer.size,
+    binary_payload_sha256: pointer.sha256, binary_pointer_sha256: pointer.sha256,
     binary_overhead_bytes: overhead, binary_total_bytes: total, canonical_format2_zip_bytes: manifest.package.size,
     canonical_format2_zip_sha256: manifest.package.sha256, savings_bytes: manifest.package.size - total,
     savings_percent: 100 * (manifest.package.size - total) / manifest.package.size,
@@ -280,21 +281,34 @@ function verifyTransport(mode, signed, record, stagedTrace, observer, state, pub
     assert.ok(!transfers.some(entry => entry.asset === canonicalName), 'The apply worker requested the canonical ZIP.');
     return { ...transport, proof: 'staged_release_io', fixture_transfers: transfers };
   }
-  const transfers = observer.transfers.filter(transfer => transfer.connected);
+  const transfers = observer.transfers.map((transfer, index) => ({
+    ...transfer, phase: index < applyTransferStart ? 'check' : 'apply',
+  })).filter(transfer => transfer.connected);
   const assetHosts = ['release-assets.githubusercontent.com', 'objects.githubusercontent.com'];
-  const largest = transfers.filter(transfer => assetHosts.includes(transfer.host))
-    .reduce((maximum, transfer) => transfer.received_bytes > maximum ? transfer.received_bytes : maximum, 0);
-  // GitHub redirects large public release assets to a TLS connection carrying
-  // their response. Count TLS overhead separately from the signed HTTP body.
+  const assetTransfers = transfers.filter(transfer => assetHosts.includes(transfer.host));
   assert.ok(transfers.some(transfer => transfer.host === 'api.github.com' && transfer.received_bytes > 0));
-  const assetWireBytes = transfers.filter(transfer => assetHosts.includes(transfer.host))
-    .reduce((sum, transfer) => sum + transfer.received_bytes, 0);
-  assert.ok(largest >= pointer.size && largest - pointer.size <= Math.max(256 * 1024, Math.ceil(pointer.size * 0.02)),
-    'The real GitHub asset TLS stream did not match the verified binary body size.');
-  assert.ok(assetWireBytes < manifest.package.size,
-    'The live asset connections received at least as many bytes as the canonical ZIP.');
-  return { ...transport, proof: 'public_tls_wire_and_product_job', public_release: publicBytes,
-    largest_asset_tls_received_bytes: largest, asset_tls_received_bytes: assetWireBytes, tls_connections: transfers };
+  const receivedBytes = entries => entries.reduce((sum, transfer) => sum + transfer.received_bytes, 0);
+  const githubWireBytes = receivedBytes(transfers);
+  assert.ok(githubWireBytes < manifest.package.size,
+    'The observed GitHub connections received at least as many bytes as the canonical ZIP.');
+  // Each update asset uses a fresh cURL handle. Allow for TLS, HTTP headers
+  // and framing while keeping the signed binary and sidecar sizes distinct.
+  const maxWireOverhead = 16 * 1024 + Math.ceil(pointer.size * 0.02);
+  const fitsBody = (wireBytes, bodyBytes) =>
+    wireBytes >= bodyBytes && wireBytes <= bodyBytes + maxWireOverhead;
+  const sidecarSizes = [manifestName, manifestSignature, pointerName, pointerSignature]
+    .map(name => publicRelease.assets.find(asset => asset.name === name).size);
+  const binaryTunnels = assetTransfers.filter(transfer => transfer.phase === 'apply' &&
+    fitsBody(transfer.received_bytes, pointer.size) &&
+    sidecarSizes.every(size => !fitsBody(transfer.received_bytes, size)));
+  assert.equal(binaryTunnels.length, 1,
+    'Expected one live apply tunnel matching the signed binary size and distinct from the sidecars.');
+  // CONNECT exposes host and wire bytes. The correlated product job supplies
+  // asset identity and signed-body verification, including the fallback decision.
+  return { ...transport, proof: 'public_tls_wire_and_product_job', public_release: publicRelease,
+    binary_candidate_tls_connection: binaryTunnels[0], binary_candidate_tls_overhead_limit_bytes: maxWireOverhead,
+    asset_tls_received_bytes: receivedBytes(assetTransfers), github_tls_received_bytes: githubWireBytes,
+    tls_connections: transfers };
 }
 
 export async function verifyShellButton({ mode, lab, installed, candidateAssets, evidence, diagnostics, config, storage,
@@ -378,6 +392,8 @@ export async function verifyShellButton({ mode, lab, installed, candidateAssets,
       }
     }, 50);
     await clickButton(app, 'تثبيت التحديث الآن');
+    const applyTransferStart = observer?.transfers.length;
+    summary.apply_tls_connection_start_index = applyTransferStart;
     await clickButton(app, 'تأكيد');
 
     // No update or health signal is sent by the witness after confirmation.
@@ -423,7 +439,8 @@ export async function verifyShellButton({ mode, lab, installed, candidateAssets,
       record.result?.requires_desktop_handoff === true && record.result?.shell_transport === 'binary_delta');
     assert.ok(ready, 'The installed renderer did not receive the correlated binary update ready state.');
     assert.equal(ready.result.shell_transport_bytes, job.result.data.shell_transport_bytes);
-    summary.transport = verifyTransport(mode, signed, job.result.data, stagedTrace, observer, stateSamples, publicAssets);
+    summary.transport = verifyTransport(mode, signed, job.result.data, stagedTrace, observer, stateSamples, publicAssets,
+      applyTransferStart);
 
     const after = probeRuntime(config, installed, storage, receipt.candidate_pid);
     for (const name of ['desktop', 'php', 'database']) {
