@@ -135,3 +135,30 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm --prefix frontend run build
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  public-beta2-transition:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify published Setup 0.0.14 switches to Beta 2 and back using the real feed
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $true
+          $assets = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'public-beta2-transition')
+          $inventory = 'https://github.com/ABDO-TECK/pos-desktop-updates/releases/download/v0.0.15-beta.2/deployment-inventory.json'
+          Invoke-WebRequest -Uri $inventory -OutFile (Join-Path $assets.FullName 'deployment-inventory.json') -TimeoutSec 80
+          ./scripts/verify-beta15-channel-ui.ps1 -Mode live-beta2-transition -ReleaseAssets $assets.FullName
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-beta2-channel-transition
+          path: ${{ runner.temp }}/beta15-channel-live-beta2-transition/evidence
+          if-no-files-found: ignore

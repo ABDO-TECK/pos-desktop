@@ -1,6 +1,6 @@
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)] [ValidateSet('staged', 'live', 'beta2-source', 'beta2-staged', 'beta2-live')] [string] $Mode,
+    [Parameter(Mandatory)] [ValidateSet('staged', 'live', 'live-beta2-transition', 'beta2-source', 'beta2-staged', 'beta2-live')] [string] $Mode,
     [Parameter(Mandatory)] [string] $ReleaseAssets,
     [string] $CandidateAssets
 )

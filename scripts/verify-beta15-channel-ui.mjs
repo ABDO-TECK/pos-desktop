@@ -11,13 +11,14 @@ assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted');
 assert.ok(!process.env.UPDATE_PRIVATE_KEY && !process.env.SOURCE_PRIVATE_SIGNING_KEY);
 
 const [requestedMode, lab, baseline, assets, candidateAssets] = process.argv.slice(2);
+const latestPublicTransition = requestedMode === 'live-beta2-transition';
 const beta2 = requestedMode.startsWith('beta2-');
-const mode = beta2 ? requestedMode.slice(6) : requestedMode;
+const mode = latestPublicTransition ? 'live' : beta2 ? requestedMode.slice(6) : requestedMode;
 assert.ok(['staged', 'live'].includes(mode) || (beta2 && mode === 'source'));
 const runner = fs.realpathSync(process.env.RUNNER_TEMP);
-assert.equal(fs.realpathSync(lab).toLowerCase(), path.join(runner, (beta2 ? 'beta2' : 'beta15') + '-channel-' + mode).toLowerCase());
+assert.equal(fs.realpathSync(lab).toLowerCase(), path.join(runner, latestPublicTransition ? 'beta15-channel-live-beta2-transition' : (beta2 ? 'beta2' : 'beta15') + '-channel-' + mode).toLowerCase());
 const stable = '0.0.14';
-const beta = '0.0.15-beta.1';
+const beta = latestPublicTransition ? '0.0.15-beta.2' : '0.0.15-beta.1';
 const sourceRepo = 'pos-desktop';
 const updatesRepo = 'pos-desktop-updates';
 const installed = path.join(lab, 'installed');
