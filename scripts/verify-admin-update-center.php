@@ -105,6 +105,12 @@ try {
         new App\Services\BackupService()
     ) extends App\Services\UpdateService {
         public array $feed = [];
+        public string $selectedChannel = 'stable';
+
+        public function getClientChannel(): string
+        {
+            return $this->selectedChannel;
+        }
 
         public function getLocalVersion(): array
         {
@@ -133,6 +139,16 @@ try {
     $result = $comparisonService->checkForUpdate();
     verify($result['updates_unreachable'] && empty($result['is_up_to_date']), 'Offline checks cannot confirm the installed version');
     echo "PASS: Check response confirms the installed version only against a comparable equal or older feed\n";
+
+    $comparisonService->selectedChannel = 'beta';
+    $comparisonService->feed = ['ok' => false, 'errorCode' => 'github_network_timeout'];
+    $result = $comparisonService->checkForUpdate(true);
+    verify($result['status'] === 'channel_transition_required', 'Stable to Beta requires an explicit transition preview');
+    verify($result['success'] && !$result['updates_unreachable'] && !$result['has_update'],
+        'Channel transition is distinct from a failed ordinary check or an installable update');
+    verify($result['current_version'] === '0.0.14' && $result['latest_version'] === null,
+        'Regular check must not advertise a release from the other channel');
+    $comparisonService->selectedChannel = 'stable';
 
     // ══════════════════════════════════════════════════════════════════
     // Test 1: UpdateAssetDownloader throttled transfer progress & retry
