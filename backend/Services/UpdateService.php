@@ -685,6 +685,28 @@ class UpdateService
             ];
         }
 
+        $version = $local['version'] ?? '0.0.0';
+        $selectedChannel = $this->getClientChannel();
+        if (UpdateChannelPolicy::requiresTransition($version, $selectedChannel)) {
+            return [
+                'success' => true,
+                'ok' => true,
+                'status' => 'channel_transition_required',
+                'updates_disabled' => false,
+                'updates_unreachable' => false,
+                'message' => 'استخدم معاينة انتقال القناة للتحقق من الإصدار المتاح وتوافق البيانات.',
+                'client_channel' => $selectedChannel,
+                'current_version' => $version,
+                'latest_version' => null,
+                'has_update' => false,
+                'currentVersion' => $version,
+                'latestVersion' => null,
+                'updateAvailable' => false,
+                'update_type' => 'none',
+                'changelog' => [],
+            ];
+        }
+
         $remoteResult = $this->fetchRemoteVersionDiagnostics(null, $force);
         $remote = $remoteResult['ok'] ? $remoteResult['data'] : null;
         $checkedUrl = $remoteResult['checkedUrl'] ?? $this->repoUrl;

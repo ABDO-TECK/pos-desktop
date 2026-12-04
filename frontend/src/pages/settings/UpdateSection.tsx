@@ -208,6 +208,10 @@ export default function UpdateSection() {
   const [snapshotsList, setSnapshotsList] = useState<UpdateSnapshot[]>([])
   const [rollingBack, setRollingBack] = useState(false)
   const [currentChannel, setCurrentChannel] = useState<'stable' | 'beta' | null>(null)
+  const installedChannel = updateStatus?.installed_channel
+  const isSwitchingChannel = currentChannel !== null
+    && (installedChannel === 'stable' || installedChannel === 'beta')
+    && currentChannel !== installedChannel
   const [savingChannel, setSavingChannel] = useState(false)
   const [jobProgress, setJobProgress] = useState<{ downloaded_bytes: number; total_bytes: number; download_attempt: number } | null>(null)
   const [jobState, setJobState] = useState<string | null>(() => {
@@ -579,6 +583,11 @@ export default function UpdateSection() {
       const data = await forceCheck()
       if (!data) return
       await loadAll(true)
+
+      if (data.status === 'channel_transition_required') {
+        toast(data.message || 'استخدم معاينة آخر إصدار للقناة.')
+        return
+      }
 
       if (data.updates_disabled) {
         toast.error(data.message || 'خادم التحديثات غير مهيأ.')
@@ -987,7 +996,7 @@ export default function UpdateSection() {
       )}
 
       {/* Main Status Banner */}
-      {updatesDisabled ? (
+      {isSwitchingChannel ? null : updatesDisabled ? (
 
         <div style={{ padding: '1rem', borderRadius: '8px', background: 'rgba(239, 68, 68, 0.1)', border: '1px solid rgba(239, 68, 68, 0.3)' }}>
           <h3 style={{ margin: '0 0 0.5rem 0', fontSize: '0.95rem', color: 'var(--danger)', display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
@@ -1066,7 +1075,7 @@ export default function UpdateSection() {
       )}
 
       {/* Release Information Card (When update available) */}
-      {hasUpdateOffer && updateStatus?.release_info && (
+      {!isSwitchingChannel && hasUpdateOffer && updateStatus?.release_info && (
         <div style={{ padding: '1rem', background: 'rgba(59, 130, 246, 0.05)', border: '1px solid rgba(59, 130, 246, 0.2)', borderRadius: '8px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.5rem' }}>
             <h4 style={{ margin: 0, fontSize: '0.95rem', color: '#60a5fa', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
@@ -1230,17 +1239,19 @@ export default function UpdateSection() {
       {/* Action Buttons */}
       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.6rem', alignItems: 'center' }}>
 
-        <button
-          type="button"
-          onClick={handleCheckUpdate}
-          disabled={isChecking || applyingUpdate || rollingBack}
-          className="btn btn-secondary"
-        >
-          {isChecking ? <span className="spinner" /> : <RefreshCw size={16} />}
-          {isChecking ? 'جاري الفحص...' : 'التحقق من التحديثات'}
-        </button>
+        {!isSwitchingChannel && (
+          <button
+            type="button"
+            onClick={handleCheckUpdate}
+            disabled={isChecking || applyingUpdate || rollingBack}
+            className="btn btn-secondary"
+          >
+            {isChecking ? <span className="spinner" /> : <RefreshCw size={16} />}
+            {isChecking ? 'جاري الفحص...' : 'التحقق من التحديثات'}
+          </button>
+        )}
 
-        {hasUpdateOffer && (
+        {!isSwitchingChannel && hasUpdateOffer && (
           <button
             type="button"
             onClick={() => handleApplyUpdate(false)}

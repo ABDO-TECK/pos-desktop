@@ -20,6 +20,12 @@ final class UpdateChannelPolicy
         return preg_match('/^\d+\.\d+\.\d+$/', $version) ? 'stable' : 'retired';
     }
 
+    public static function requiresTransition(string $version, string $selectedChannel): bool
+    {
+        $installedChannel = self::installedChannel($version);
+        return in_array($installedChannel, self::active(), true) && $selectedChannel !== $installedChannel;
+    }
+
     /** Change only an explicitly retired preference; preserve malformed evidence. */
     public static function migratePreference(string $file): array
     {

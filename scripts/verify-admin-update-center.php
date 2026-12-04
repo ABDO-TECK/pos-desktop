@@ -106,6 +106,7 @@ try {
     ) extends App\Services\UpdateService {
         public array $feed = [];
         public string $selectedChannel = 'stable';
+        public string $installedVersion = '0.0.14';
 
         public function getClientChannel(): string
         {
@@ -114,7 +115,7 @@ try {
 
         public function getLocalVersion(): array
         {
-            return ['version' => '0.0.14', 'update_channel' => 'stable'];
+            return ['version' => $this->installedVersion, 'update_channel' => 'stable'];
         }
 
         protected function fetchRemoteVersionDiagnostics(?string $channel = null, bool $force = false): array
@@ -149,6 +150,10 @@ try {
     verify($result['current_version'] === '0.0.14' && $result['latest_version'] === null,
         'Regular check must not advertise a release from the other channel');
     $comparisonService->selectedChannel = 'stable';
+    $comparisonService->installedVersion = '0.0.15-beta.2';
+    $result = $comparisonService->checkForUpdate(true);
+    verify($result['status'] === 'channel_transition_required' && !$result['has_update'],
+        'Beta to Stable requires the same explicit transition preview');
 
     // ══════════════════════════════════════════════════════════════════
     // Test 1: UpdateAssetDownloader throttled transfer progress & retry

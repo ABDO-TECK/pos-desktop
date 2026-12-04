@@ -59,7 +59,10 @@ class UpdateController extends Controller
         $state = $this->updateService->getDeltaUpdateService()->getUpdateState();
 
         // Check if there is cached release info (cache-only accessor, never external discovery on GET status)
-        $remote = $this->updateService->getCachedRemoteVersion() ?? [];
+        $clientChannel = $this->updateService->getClientChannel();
+        $remote = \App\Services\UpdateChannelPolicy::requiresTransition($currentVersion, $clientChannel)
+            ? []
+            : ($this->updateService->getCachedRemoteVersion($clientChannel) ?? []);
         $latestVersion = $remote['version'] ?? null;
         $compatibility = ReleaseVersionPolicy::assess($currentVersion, $latestVersion);
         $hasUpdate = $compatibility['compatible']
@@ -109,7 +112,6 @@ class UpdateController extends Controller
         ];
 
         $interruptedUpdate = $this->updateService->getDeltaUpdateService()->detectInterruptedUpdate();
-        $clientChannel = $this->updateService->getClientChannel();
 
         return Response::success([
             'current_version'    => $currentVersion,
